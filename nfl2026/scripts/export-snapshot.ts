@@ -27,6 +27,8 @@ import { gameModels, labSummary, readParams, runFinal } from "../src/lib/models/
 import { impliedNoVig, logLoss, brier, normalCdf, outcome } from "../src/lib/models/core";
 import { inLive, inValid, VALID_CUTOFF } from "../src/lib/models/protocol";
 import { loadParlayParams } from "../src/lib/parlay-model";
+import { sgpLab } from "../src/lib/sgp-lab";
+import { sgpSimLab } from "../src/lib/sgp-sim-lab";
 
 // Modelo de puntos esperados y cadena de Markov: se construyen con la temporada completa anterior
 // (2025), que ya existía antes del primer partido de 2026.
@@ -418,6 +420,22 @@ async function main() {
     if (top.length) top3ByWeek[week] = top;
   }
   (core as Record<string, unknown>).top3ByWeek = top3ByWeek;
+  // Laboratorio de parlays del mismo partido (SGP).
+  //  - Solo líneas del partido: ajuste del marcador conjunto con la validación y medición en vivo.
+  //  - Con jugadores: simulador por posesiones; prueba (validación y en vivo) y un paquete de
+  //    simulaciones por cada partido de las 2 próximas semanas para el constructor (data/sgp/<id>.json).
+  const tSgp = Date.now();
+  const sgpLines = sgpLab(modelRun, season);
+  const nextWeeks = [...new Set(games.filter((g) => g.homeScore === null).map((g) => g.week))].sort((a, b) => a - b).slice(0, 2);
+  const sim = await sgpSimLab(season, nextWeeks);
+  await mkdir(path.join(DIST, "data", "sgp"), { recursive: true });
+  for (const p of sim.packs) await writeFile(path.join(DIST, "data", "sgp", `${p.id as string}.json`), JSON.stringify(p));
+  const sgpIndex = {
+    lines: sgpLines, validation: sim.validation, weeks: nextWeeks,
+    games: sim.packs.map((p) => ({ id: p.id, week: p.week, date: p.date, kickoff: p.kickoff, home: p.home, away: p.away, spread: p.spread, total: p.total, top: (p.suggestions as unknown[]).slice(0, 1) })),
+  };
+  await writeFile(path.join(DIST, "data", "sgp-sim.json"), JSON.stringify(sgpIndex));
+  console.log(`\n   SGP: líneas β ${sgpLines.params.beta} · σ ${sgpLines.params.sigmaEnv} · pares lado+total conjunta ${sgpLines.pairs.logLossJoint} vs independientes ${sgpLines.pairs.logLossIndep} | jugadores: TD Brier ${sim.validation.live.td.brierSim} (tasa ${sim.validation.live.td.brierNaive}) · ${sim.packs.length} partidos con paquete · ${((Date.now() - tSgp) / 1000).toFixed(0)} s`);
   // Modelo de piezas de parlay: parámetros ajustados y medición (data/parlay-params.json).
   const parlayMeta = loadParlayParams().meta as { params: unknown; valid: unknown; live: unknown; fittedAt: string } | null;
   (core as Record<string, unknown>).parlayModel = parlayMeta ? { params: parlayMeta.params, valid: parlayMeta.valid, live: parlayMeta.live, fittedAt: parlayMeta.fittedAt } : null;

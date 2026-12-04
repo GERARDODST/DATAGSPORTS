@@ -815,6 +815,31 @@
   .leg-card { background: var(--surface); border: 1px solid var(--border); border-left: 4px solid var(--lc, var(--bar)); border-radius: 12px; padding: 12px 14px; display: flex; flex-direction: column; gap: 10px; }
   .leg-card.use { --lc: var(--accent); } .leg-card.cara { --lc: var(--s4); } .leg-card.contra { --lc: var(--neg); }
 
+  /* ---------- Laboratorio: parlay del mismo partido ---------- */
+  .sgp-games { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 6px; scrollbar-width: thin; }
+  .sgp-games a { flex: none; display: flex; flex-direction: column; gap: 1px; padding: 7px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); text-decoration: none; color: var(--muted); font-size: 11px; }
+  .sgp-games a b { color: var(--ink); font-size: 13px; }
+  .sgp-games a[aria-current="true"] { border-color: var(--ink); background: var(--surface-2); color: var(--ink); }
+  .sgp-games .wk-sep { flex: none; align-self: center; font-size: 10px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); padding: 0 2px 0 6px; }
+  .sgp-sug { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: 10px; }
+  .sgp-card { background: var(--surface); border: 1px solid var(--border); border-top: 4px solid var(--s1); border-radius: 14px; padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; }
+  .sgp-card ul { margin: 0; padding-left: 18px; font-size: 13px; display: flex; flex-direction: column; gap: 2px; }
+  .sgp-card .big { font-family: var(--mono); font-size: 24px; font-weight: 700; color: var(--accent-ink); letter-spacing: -0.02em; }
+  .sgp-card .row { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; flex-wrap: wrap; font-size: 12px; color: var(--muted); }
+  .lg-group { display: flex; flex-direction: column; gap: 6px; }
+  .lg-group > h3 { font-size: 14px; border-bottom: 1px solid var(--border); padding-bottom: 4px; display: flex; justify-content: space-between; gap: 8px; }
+  .lg-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; gap: 6px 10px; align-items: center; padding: 7px 10px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); }
+  .lg-row.on { border-color: var(--accent); background: var(--accent-soft); }
+  .lg-row input[type="checkbox"] { width: 18px; height: 18px; margin: 0; accent-color: var(--accent); }
+  .lg-row .lg-label { font-size: 13px; min-width: 0; }
+  .lg-row .lg-label small { display: block; color: var(--muted); font-size: 11px; }
+  .lg-ctrl { display: flex; gap: 4px; align-items: center; }
+  .lg-ctrl select, .lg-ctrl input, .slip input { font: inherit; font-size: 12px; color: var(--ink); background: var(--surface); border: 1px solid var(--border); border-radius: 6px; padding: 3px 6px; }
+  .lg-ctrl input { width: 64px; font-family: var(--mono); }
+  .lg-p { font-family: var(--mono); font-size: 13px; font-weight: 600; text-align: right; min-width: 48px; }
+  .lg-p small { display: block; font-size: 10px; color: var(--muted); font-weight: 500; }
+  @media (max-width: 520px) { .lg-row { grid-template-columns: auto minmax(0, 1fr) auto; } .lg-ctrl { grid-column: 2 / -1; } }
+
   @media (prefers-reduced-motion: no-preference) {
     .game, .callout, .weeks button, .tabs a { transition: border-color 120ms ease, color 120ms ease, background-color 120ms ease; }
   }
@@ -1851,7 +1876,8 @@ function labTabs(active) {
   return `<nav class="lab-tabs" aria-label="Secciones del laboratorio">
     <a href="#lab" ${active === "markov" ? 'aria-current="page"' : ""}>Cadena de Markov</a>
     <a href="#lab-modelos" ${active === "modelos" ? 'aria-current="page"' : ""}>Torneo de modelos</a>
-    <a href="#lab-investigacion" ${active === "investigacion" ? 'aria-current="page"' : ""}>Investigación <span class="pill ok">nuevo</span></a>
+    <a href="#lab-investigacion" ${active === "investigacion" ? 'aria-current="page"' : ""}>Investigación</a>
+    <a href="#lab-sgp" ${active === "sgp" ? 'aria-current="page"' : ""}>Parlay mismo partido <span class="pill ok">nuevo</span></a>
   </nav>`;
 }
 const PARAM_INFO = {
@@ -4359,6 +4385,259 @@ function parlayLink(sel, games) {
     </a>`;
 }
 
+/* ---------- Laboratorio: parlay del mismo partido (simulador por posesiones) ---------- */
+let SGP_INDEX = null;
+const SGP_PACKS = {};
+const b64bytes = (b) => { const bin = atob(b); const u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return u; };
+async function loadSgpIndex() {
+  if (SGP_INDEX) return SGP_INDEX;
+  const r = await fetch(`${DATA_BASE}data/sgp-sim.json`);
+  if (!r.ok) throw new Error(String(r.status));
+  SGP_INDEX = await r.json();
+  return SGP_INDEX;
+}
+async function loadSgpPack(id) {
+  if (SGP_PACKS[id]) return SGP_PACKS[id];
+  const r = await fetch(`${DATA_BASE}data/sgp/${id}.json`);
+  if (!r.ok) throw new Error(String(r.status));
+  const P = await r.json();
+  // Columnas de las simulaciones: TD y goles de campo en 8 bits, marcador y yardas en 16 bits.
+  P.c = {};
+  for (const [k, v] of Object.entries(P.cols)) { const u = b64bytes(v); P.c[k] = k === "fgH" || k === "fgA" || k.startsWith("td") ? new Int8Array(u.buffer) : new Int16Array(u.buffer); }
+  delete P.cols;
+  SGP_PACKS[id] = P;
+  return P;
+}
+/** Piezas del constructor: del partido, de los pateadores y de cada jugador (línea y lado editables). */
+function sgpLegs(P) {
+  const c = P.c, L = [];
+  const med = (arr) => { const s = Array.from(arr).sort((x, y) => x - y); return Math.floor(s[Math.floor(s.length / 2)]) + 0.5; };
+  const fl = (v) => (v > 0 ? `+${v}` : v < 0 ? `−${Math.abs(v)}` : "PK");
+  L.push({ id: "ml-h", group: "Partido", label: `${P.home} gana`, test: (i) => c.h[i] > c.a[i] });
+  L.push({ id: "ml-a", group: "Partido", label: `${P.away} gana`, test: (i) => c.a[i] > c.h[i] });
+  L.push({ id: "sp-h", group: "Partido", label: `${P.home} con hándicap`, kind: "line", line: -P.spread, step: 0.5, fmt: (l) => `${P.home} ${fl(l)}`, testL: (i, l) => c.h[i] - c.a[i] + l > 0 });
+  L.push({ id: "sp-a", group: "Partido", label: `${P.away} con hándicap`, kind: "line", line: P.spread, step: 0.5, fmt: (l) => `${P.away} ${fl(l)}`, testL: (i, l) => c.a[i] - c.h[i] + l > 0 });
+  L.push({ id: "tot", group: "Partido", label: "Total de puntos", kind: "ou", line: P.total, step: 0.5, val: (i) => c.h[i] + c.a[i] });
+  L.push({ id: "tt-h", group: "Partido", label: `Puntos de ${P.home}`, kind: "ou", line: Math.floor(P.muH) + 0.5, step: 0.5, val: (i) => c.h[i] });
+  L.push({ id: "tt-a", group: "Partido", label: `Puntos de ${P.away}`, kind: "ou", line: Math.floor(P.muA) + 0.5, step: 0.5, val: (i) => c.a[i] });
+  L.push({ id: "fg-h", group: "Pateadores", label: `Goles de campo de ${P.home}`, kind: "ou", line: 1.5, step: 1, val: (i) => c.fgH[i] });
+  L.push({ id: "fg-a", group: "Pateadores", label: `Goles de campo de ${P.away}`, kind: "ou", line: 1.5, step: 1, val: (i) => c.fgA[i] });
+  for (const pl of P.players) {
+    const k = pl.k;
+    const td = c[`td${k}`], py = c[`py${k}`], ry = c[`ry${k}`], rc = c[`rc${k}`];
+    if (td && !(pl.pos === "QB" && pl.cShare < 0.05)) L.push({ id: `td-${pl.id}`, group: pl.team, label: `${pl.name} anota TD`, sub: `${pl.pos} · zona roja ${Math.round(Math.max(pl.rzRush, pl.rzRec) * 100)}%`, test: (i) => td[i] > 0 });
+    if (py) L.push({ id: `py-${pl.id}`, group: pl.team, label: `${pl.name} · yardas por pase`, sub: "QB", kind: "ou", line: med(py), step: 0.5, val: (i) => py[i] });
+    if (ry) L.push({ id: `ry-${pl.id}`, group: pl.team, label: `${pl.name} · yardas por tierra`, sub: `${pl.pos} · ${Math.round(pl.cShare * 100)}% de los acarreos`, kind: "ou", line: med(ry), step: 0.5, val: (i) => ry[i] });
+    if (rc) L.push({ id: `rc-${pl.id}`, group: pl.team, label: `${pl.name} · yardas recibidas`, sub: `${pl.pos} · ${Math.round(pl.tShare * 100)}% de los targets`, kind: "ou", line: med(rc), step: 0.5, val: (i) => rc[i] });
+  }
+  return L;
+}
+const sgpTest = (L, st) => (L.test ? L.test : L.kind === "line" ? (i) => L.testL(i, st.line) : st.side === "o" ? (i) => L.val(i) > st.line : (i) => L.val(i) < st.line);
+const sgpLabel = (L, st) => (L.kind === "line" ? L.fmt(st.line) : L.kind === "ou" ? `${L.label}: ${st.side === "o" ? "más de" : "menos de"} ${st.line}` : L.label);
+function sgpProb(P, tests) {
+  let c = 0;
+  outer: for (let i = 0; i < P.n; i++) { for (const t of tests) if (!t(i)) continue outer; c++; }
+  return c / P.n;
+}
+const fairOf = (p) => (p <= 0 ? null : p >= 1 ? null : amOf(1 / p));
+let sgpState = { id: null, st: new Map(), sel: new Set(), book: "" };
+
+function sgpSlipHtml(P, legs) {
+  const chosen = legs.filter((L) => sgpState.sel.has(L.id));
+  if (!chosen.length) return `<span class="eyebrow">Tu SGP</span><p class="muted" style="font-size:13px">Marca piezas del partido, de los pateadores o de los jugadores. Ajusta cada línea a la de tu casa.</p>`;
+  const tests = chosen.map((L) => sgpTest(L, sgpState.st.get(L.id)));
+  const p = sgpProb(P, tests);
+  const indep = chosen.reduce((a, L, j) => a * sgpProb(P, [tests[j]]), 1);
+  const fair = fairOf(p);
+  const book = Number(String(sgpState.book).replace(/[^\d+-]/g, ""));
+  const hasBook = Number.isFinite(book) && Math.abs(book) >= 100;
+  const ev = hasBook ? p * decOf(book) - 1 : null;
+  const warns = [];
+  if (chosen.length > 4) warns.push("Más de 4 piezas: el error de cada estimación se acumula y la casa cobra más margen por pieza.");
+  if (p < 0.04) warns.push("Probabilidad muy baja: con 3,000 simulaciones la estimación es imprecisa.");
+  return `<span class="eyebrow">Tu SGP · ${chosen.length} ${chosen.length === 1 ? "pieza" : "piezas"}</span>
+      <div><div class="slip-odds">${fair === null ? "—" : fmtOdds(fair)}</div><span class="muted" style="font-size:12px">momio justo según el simulador · ${fair !== null && fair >= 100 ? "momio positivo" : "momio negativo"}</span></div>
+      <div class="tk-nums">
+        <div><span>Probabilidad conjunta</span><b>${pct(p, 1)}</b></div>
+        <div><span>Si fueran independientes</span><b>${pct(indep, 1)}</b></div>
+        <div><span>Efecto de la correlación</span><b class="${p >= indep ? "pos" : "negv"}">×${(p / Math.max(1e-9, indep)).toFixed(2)}</b></div>
+        <div><span>Valor esperado</span><b class="${ev === null ? "" : ev >= 0 ? "pos" : "negv"}">${ev === null ? "—" : `${signed(ev * 100, 1)}%`}</b></div>
+      </div>
+      <ul class="slip-legs">${chosen.map((L) => `<li><span>${esc(sgpLabel(L, sgpState.st.get(L.id)))}</span></li>`).join("")}</ul>
+      <label class="muted" style="font-size:12px;display:flex;gap:8px;align-items:center;justify-content:space-between">Momio que paga tu casa por este SGP <input id="sgp-book" inputmode="numeric" placeholder="+250" value="${esc(sgpState.book)}" style="width:80px"></label>
+      ${hasBook ? `<p class="${ev >= 0 ? "pos" : "negv"}" style="font-size:13px;margin:0"><b>${ev >= 0 ? "Tiene valor" : "Sin valor"}</b>: a ${fmtOdds(book)} el simulador espera ${signed(ev * 100, 1)}% por unidad${fair !== null ? ` (necesitas ${fmtOdds(fair)} o más)` : ""}.</p>` : `<p class="muted" style="font-size:12px;margin:0">Escribe el momio de tu casa para saber si el SGP tiene valor: lo tiene si paga más que ${fair === null ? "el justo" : fmtOdds(fair)}.</p>`}
+      ${warns.map((w) => `<p class="slip-warn">${esc(w)}</p>`).join("")}
+      <div class="slip-actions"><button type="button" class="btn" data-sgp="clear">Limpiar</button></div>`;
+}
+function sgpRowHtml(P, L) {
+  const st = sgpState.st.get(L.id);
+  const p = sgpProb(P, [sgpTest(L, st)]);
+  const on = sgpState.sel.has(L.id);
+  const ctrl = L.kind === "ou"
+    ? `<select data-k="side" aria-label="Lado"><option value="o"${st.side === "o" ? " selected" : ""}>Más de</option><option value="u"${st.side === "u" ? " selected" : ""}>Menos de</option></select><input data-k="line" type="number" step="${L.step}" value="${st.line}" aria-label="Línea">`
+    : L.kind === "line" ? `<input data-k="line" type="number" step="${L.step}" value="${st.line}" aria-label="Línea">` : "";
+  return `<label class="lg-row${on ? " on" : ""}" data-leg="${esc(L.id)}">
+      <input type="checkbox"${on ? " checked" : ""}>
+      <span class="lg-label">${esc(L.kind === "line" ? L.fmt(st.line) : L.label)}${L.sub ? `<small>${esc(L.sub)}</small>` : ""}</span>
+      <span class="lg-ctrl">${ctrl}</span>
+      <span class="lg-p">${pct(p, 0)}<small>${fairOf(p) === null ? "—" : fmtOdds(fairOf(p))}</small></span>
+    </label>`;
+}
+/** Convierte una sugerencia del simulador en piezas del constructor. */
+function sgpLoadSuggestion(s, legs) {
+  sgpState.sel.clear();
+  for (const [j, key] of s.keys.entries()) {
+    const num = Number((/de (-?[\d.]+)/.exec(s.legs[j]) ?? [])[1]);
+    let id = key, patch = null;
+    if (key === "o" || key === "u") { id = "tot"; patch = { side: key }; }
+    else if (key.startsWith("fg2-")) { id = `fg-${key.slice(4)}`; patch = { side: "o", line: 1.5 }; }
+    else { const m = /^(ry|rc|py)-(o|u)-(.+)$/.exec(key); if (m) { id = `${m[1]}-${m[3]}`; patch = { side: m[2], ...(Number.isFinite(num) ? { line: num } : {}) }; } }
+    if (!legs.some((L) => L.id === id)) continue;
+    if (patch) sgpState.st.set(id, { ...sgpState.st.get(id), ...patch });
+    sgpState.sel.add(id);
+  }
+}
+function sgpValidationHtml(I) {
+  const V = I.validation;
+  const tdRows = (v) => v.td.buckets.filter((b) => b.n).map((b) => `<tr><td>${esc(b.range)}</td><td class="r num">${b.n}</td><td class="r num">${pct(b.p, 0)}</td><td class="r num"><b>${pct(b.hit, 0)}</b></td></tr>`).join("");
+  const yd = (v) => v.yards.map((y) => `<tr><td>${esc(y.kind)}</td><td class="r num">${y.n}</td><td class="r num">${pct(y.belowMedian, 0)} <span class="muted">(50)</span></td><td class="r num">${pct(y.in2080, 0)} <span class="muted">(60)</span></td><td class="r num">${pct(y.in1090, 0)} <span class="muted">(80)</span></td></tr>`).join("");
+  const L = I.lines;
+  return `<section class="stack" style="gap:10px">
+      <div class="section-head" style="margin-bottom:0">
+        <h2>¿Funciona? Prueba del simulador</h2>
+        <p class="lede">Cada partido se simuló solo con lo publicado antes de jugarse. Los ajustes del simulador se decidieron con la validación (2025 semana 10+ y 2026 semanas 1–3); la temporada en vivo (${V.live.games} partidos) solo se mide.</p>
+      </div>
+      <div class="two-col">
+        <div class="panel"><h3 style="margin-bottom:8px">TD de jugadores · en vivo</h3><div class="table-scroll"><table>
+          <thead><tr><th>Dice el simulador</th><th class="r">Jugadores</th><th class="r">Prometido</th><th class="r">Anotaron</th></tr></thead><tbody>${tdRows(V.live)}</tbody></table></div>
+          <p class="note" style="margin-top:8px">Brier ${V.live.td.brierSim.toFixed(3)} contra ${V.live.td.brierNaive.toFixed(3)} de la tasa de TD de cada jugador (menor es mejor). Los que más anotan están un poco sobreestimados en la validación.</p></div>
+        <div class="panel"><h3 style="margin-bottom:8px">Yardas · en vivo</h3><div class="table-scroll"><table>
+          <thead><tr><th>Estadística</th><th class="r">Casos</th><th class="r">Bajo la mediana</th><th class="r">En 20–80%</th><th class="r">En 10–90%</th></tr></thead><tbody>${yd(V.live)}</tbody></table></div>
+          <p class="note" style="margin-top:8px">Entre paréntesis lo que debería salir si la distribución está bien calibrada.</p></div>
+      </div>
+      <div class="two-col">
+        <div class="panel stack" style="gap:6px"><h3>Correlación con jugadores</h3>
+          <p class="note">"El jugador con más zona roja anota TD y su equipo gana": pérdida logarítmica con la correlación del simulador <b>${V.live.pairs.llJoint.toFixed(3)}</b> contra <b>${V.live.pairs.llIndep.toFixed(3)}</b> multiplicándolas como independientes (en vivo; en la validación ${V.valid.pairs.llJoint.toFixed(3)} contra ${V.valid.pairs.llIndep.toFixed(3)}). Pasó en ${pct(V.live.pairs.hit, 0)} de los casos; el simulador decía ${pct(V.live.pairs.pJoint, 0)} y la multiplicación ${pct(V.live.pairs.pIndep, 0)}.</p></div>
+        <div class="panel stack" style="gap:6px"><h3>Lo que no se puede predecir bien</h3>
+          <p class="note"><b>Goles de campo:</b> Brier ${V.live.fg2.brier.toFixed(3)} para "2 o más": apenas como una tasa fija; úsalos con cuidado. <b>Solo líneas del partido</b> (lado + total): la correlación es casi nula (${L.pairs.logLossJoint.toFixed(3)} conjunta contra ${L.pairs.logLossIndep.toFixed(3)} independientes) y el marcador esperado del mercado ganó al del modelo, por eso el simulador parte del spread y el total del mercado.</p></div>
+      </div>
+    </section>`;
+}
+
+async function renderSgpLab(gameId) {
+  const token = ++renderToken;
+  view.innerHTML = `${labTabs("sgp")}<p class="status">Cargando las simulaciones…</p>`;
+  let I, P;
+  try { I = await loadSgpIndex(); } catch { if (token === renderToken) view.innerHTML = `${labTabs("sgp")}<p class="status">No se pudo cargar el laboratorio. Recarga la página.</p>`; return; }
+  if (token !== renderToken) return;
+  if (!I.games.length) { view.innerHTML = `${labTabs("sgp")}<p class="status">No hay partidos próximos con línea del mercado.</p>`; return; }
+  const now = Date.now();
+  const sel = I.games.find((g) => g.id === gameId) ?? I.games.find((g) => g.kickoff && new Date(g.kickoff).getTime() > now) ?? I.games[0];
+  try { P = await loadSgpPack(sel.id); } catch { if (token === renderToken) view.innerHTML = `${labTabs("sgp")}<p class="status">No se pudo cargar el partido.</p>`; return; }
+  if (token !== renderToken) return;
+  const legs = sgpLegs(P);
+  if (sgpState.id !== P.id) sgpState = { id: P.id, st: new Map(legs.map((L) => [L.id, { line: L.line, side: "o" }])), sel: new Set(), book: "" };
+  let lastWeek = null;
+  const chips = I.games.map((g) => {
+    const sep = g.week !== lastWeek ? `<span class="wk-sep">${esc(weekLabel(g.week, true))}</span>` : "";
+    lastWeek = g.week;
+    const gg = gamesById.get(g.id);
+    return `${sep}<a href="#lab-sgp-${esc(g.id)}"${g.id === P.id ? ' aria-current="true"' : ""}><b>${esc(g.away)} @ ${esc(g.home)}</b><span>${esc(gg ? fmtKick(gg) : g.date)}</span></a>`;
+  }).join("");
+  const T = P.team;
+  const teamRow = (t) => `<tr><td><b>${esc(t)}</b></td><td class="r num">${pct(T[t].pTD, 0)}</td><td class="r num">${pct(T[t].pFGA, 0)}</td><td class="r num">${pct(T[t].fgAcc, 0)}</td><td class="r num">${pct(T[t].passRate, 0)}</td><td class="r num">${pct(T[t].tdPassShare, 0)}</td></tr>`;
+  const groups = ["Partido", "Pateadores", P.away, P.home];
+  const sug = (P.suggestions ?? []).map((s, j) => `<article class="sgp-card">
+      <div class="row"><span class="eyebrow">${s.legs.length} piezas · correlación ×${s.lift.toFixed(2)}</span><button type="button" class="btn" data-sug="${j}">Cargar</button></div>
+      <ul>${s.legs.map((l) => `<li>${esc(l)}</li>`).join("")}</ul>
+      <div class="row"><span>Probabilidad <b class="num" style="color:var(--ink)">${pct(s.p, 1)}</b> · si fueran independientes ${pct(s.pIndep, 1)}</span><span class="big">${fmtOdds(s.fair)}</span></div>
+      <span class="muted" style="font-size:11px">Momio justo: tiene valor si tu casa paga más.</span>
+    </article>`).join("");
+  view.innerHTML = `
+    ${labTabs("sgp")}
+    <section class="intro">
+      <p class="eyebrow">Laboratorio · parlay del mismo partido (SGP)</p>
+      <h1>Combinaciones del mismo partido con momio positivo</h1>
+      <p class="lede">En un mismo partido las piezas están conectadas: si el QB tira mucho, su receptor suma yardas; si un equipo domina, su corredor anota. El simulador juega el partido ${numFmt.format(P.n)} veces, posesión por posesión, con lo que dicen las jugadas y los jugadores de la temporada (tasas de TD y de goles de campo contra la defensa rival, cuota de targets y acarreos, zona roja, eficiencia y lesionados), dentro del marcador esperado del mercado. Así cada combinación sale con su probabilidad <b>conjunta</b> real, no multiplicando piezas sueltas.</p>
+      <nav class="sgp-games" aria-label="Partido">${chips}</nav>
+    </section>
+
+    <section class="stack" style="gap:10px">
+      <div class="section-head" style="margin-bottom:0">
+        <span class="eyebrow">${esc(weekLabel(P.week))} · ${esc(gamesById.get(P.id) ? fmtKick(gamesById.get(P.id)) : P.date)}</span>
+        <h2>${esc(CORE.teams[P.away]?.name ?? P.away)} @ ${esc(CORE.teams[P.home]?.name ?? P.home)}</h2>
+        <p class="lede">Línea ${esc(P.spread > 0 ? `${P.home} −${P.spread}` : P.spread < 0 ? `${P.away} −${Math.abs(P.spread)}` : "PK")} · total ${P.total} · marcador esperado del mercado ${esc(P.away)} ${P.muA.toFixed(1)} – ${P.muH.toFixed(1)} ${esc(P.home)} · ${P.drives.toFixed(1)} posesiones por equipo.</p>
+      </div>
+      <div class="table-scroll"><table>
+        <thead><tr><th>Equipo</th><th class="r">TD por posesión</th><th class="r">Intento de FG</th><th class="r">Precisión FG</th><th class="r">% de pase</th><th class="r">TD por pase</th></tr></thead>
+        <tbody>${teamRow(P.away)}${teamRow(P.home)}</tbody>
+      </table></div>
+    </section>
+
+    <section class="stack" style="gap:10px">
+      <div class="section-head" style="margin-bottom:0">
+        <span class="eyebrow">Sugeridas</span>
+        <h2>Las combinaciones más probables con momio justo positivo</h2>
+        <p class="lede">Con la línea del simulador (su mediana) en las yardas: en el constructor la cambias por la de tu casa. Las casas también cobran la correlación en sus SGP, así que el valor está solo cuando pagan más que el momio justo.</p>
+      </div>
+      ${sug ? `<div class="sgp-sug">${sug}</div>` : `<div class="top-empty">Sin combinaciones sugeridas para este partido.</div>`}
+    </section>
+
+    <section class="stack" style="gap:14px">
+      <div class="section-head" style="margin-bottom:0"><h2>Arma tu SGP</h2><p class="lede">Marca piezas y ajusta la línea y el lado de cada una. La probabilidad de cada fila es la suelta; el boleto calcula la conjunta con las mismas simulaciones.</p></div>
+      <div class="builder">
+        <div class="pieces" id="sgp-legs">${groups.map((gname) => {
+          const rows = legs.filter((L) => L.group === gname);
+          return rows.length ? `<div class="lg-group"><h3><span>${esc(gname === P.home || gname === P.away ? `Jugadores de ${CORE.teams[gname]?.name ?? gname}` : gname)}</span><span class="muted" style="font-weight:500">${rows.length}</span></h3>${rows.map((L) => sgpRowHtml(P, L)).join("")}</div>` : "";
+        }).join("")}</div>
+        <aside class="slip" id="sgp-slip" aria-live="polite">${sgpSlipHtml(P, legs)}</aside>
+      </div>
+    </section>
+
+    ${sgpValidationHtml(I)}
+
+    ${cloud("explain", "Cómo funciona el simulador", `<p>1) <b>Marcador:</b> la media de puntos de cada equipo es la del mercado (spread y total). 2) <b>Posesiones:</b> los dos equipos tienen las mismas (ritmo del partido); cada una termina en TD, intento de gol de campo o nada, con la tasa de la ofensiva contra la de la defensa rival, encogida hacia la liga. 3) <b>Jugadas:</b> las posesiones que anotan son más largas; la proporción de pase cambia con el marcador (quien gana corre más). 4) <b>Jugadores:</b> cada pase va a un receptor según su cuota de targets de ese día (varía partido a partido), se atrapa con su % y suma yardas según su promedio; cada acarreo, igual con sus yardas por acarreo; la eficiencia del día mueve a todo el ataque junto. 5) <b>TD:</b> por pase al receptor según su cuota en zona roja; por tierra al corredor según la suya. Los lesionados Out o Doubtful se quitan y su cuota se reparte. Las yardas del QB son la suma de las de sus receptores.</p>`, "i")}`;
+  const slip = document.getElementById("sgp-slip");
+  const redraw = () => { slip.innerHTML = sgpSlipHtml(P, legs); };
+  const box = document.getElementById("sgp-legs");
+  const refreshRow = (id) => {
+    const L = legs.find((x) => x.id === id), row = box.querySelector(`[data-leg="${CSS.escape(id)}"]`);
+    if (!L || !row) return;
+    const p = sgpProb(P, [sgpTest(L, sgpState.st.get(id))]);
+    row.querySelector(".lg-p").innerHTML = `${pct(p, 0)}<small>${fairOf(p) === null ? "—" : fmtOdds(fairOf(p))}</small>`;
+    if (L.kind === "line") row.querySelector(".lg-label").firstChild.textContent = L.fmt(sgpState.st.get(id).line);
+    row.classList.toggle("on", sgpState.sel.has(id));
+    const cb = row.querySelector('input[type="checkbox"]'); if (cb) cb.checked = sgpState.sel.has(id);
+  };
+  box.addEventListener("change", (ev) => {
+    const row = ev.target.closest("[data-leg]");
+    if (!row) return;
+    const id = row.dataset.leg, st = sgpState.st.get(id);
+    if (ev.target.type === "checkbox") { if (ev.target.checked) sgpState.sel.add(id); else sgpState.sel.delete(id); }
+    else if (ev.target.dataset.k === "line") { const v = Number(ev.target.value); if (Number.isFinite(v)) st.line = v; }
+    else if (ev.target.dataset.k === "side") st.side = ev.target.value;
+    refreshRow(id);
+    redraw();
+  });
+  // Los controles de línea dentro de la fila no marcan ni desmarcan la pieza.
+  box.querySelectorAll(".lg-ctrl").forEach((el) => el.addEventListener("click", (ev) => { if (ev.target === el) ev.preventDefault(); }));
+  slip.addEventListener("input", (ev) => { if (ev.target.id === "sgp-book") { sgpState.book = ev.target.value; const pos = ev.target.selectionStart; redraw(); const inp = document.getElementById("sgp-book"); if (inp) { inp.focus(); inp.setSelectionRange(pos, pos); } } });
+  slip.addEventListener("click", (ev) => { if (ev.target.closest('[data-sgp="clear"]')) { const ids = [...sgpState.sel]; sgpState.sel.clear(); ids.forEach(refreshRow); redraw(); } });
+  view.querySelectorAll("[data-sug]").forEach((btn) => btn.addEventListener("click", () => {
+    const before = [...sgpState.sel];
+    sgpLoadSuggestion(P.suggestions[Number(btn.dataset.sug)], legs);
+    [...new Set([...before, ...sgpState.sel])].forEach((id) => {
+      const row = box.querySelector(`[data-leg="${CSS.escape(id)}"]`), st = sgpState.st.get(id);
+      if (row && st) { const li = row.querySelector('[data-k="line"]'), sd = row.querySelector('[data-k="side"]'); if (li) li.value = st.line; if (sd) sd.value = st.side; }
+      refreshRow(id);
+    });
+    redraw();
+    slip.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  }));
+  const strip = view.querySelector(".sgp-games"), active = strip?.querySelector('[aria-current="true"]');
+  if (strip && active) strip.scrollLeft = active.offsetLeft - strip.clientWidth / 2 + active.clientWidth / 2;
+}
+
 /* ---------- Navegación ---------- */
 let currentRoute = "";
 function route() {
@@ -4395,6 +4674,9 @@ function route() {
   } else if (hash === "lab-investigacion") {
     renderResearch();
     document.title = "Investigación · Laboratorio · DATAGSPORTS";
+  } else if (hash === "lab-sgp" || hash.startsWith("lab-sgp-")) {
+    renderSgpLab(hash.length > 8 ? hash.slice(8) : null);
+    document.title = "Parlay mismo partido · Laboratorio · DATAGSPORTS";
   } else if (hash === "lab-modelos") {
     renderModelLab();
     document.title = "Torneo de modelos · Laboratorio · DATAGSPORTS";

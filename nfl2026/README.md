@@ -138,6 +138,36 @@ acotado entre 0 y 1. Hay un β₀ para las líneas con momio y otro para las alt
 - 2, 3 y 4 piezas con valor, una por partido.
 - "Conservador · revisa precios": 3 piezas, la más probable sin veto de cada partido.
 
+## Parlay del mismo partido con jugadores (`src/lib/game-sim.ts`, `src/lib/sgp-sim-lab.ts`)
+
+Simulador del partido posesión por posesión: el TD de un corredor, las yardas de un receptor y los
+goles de campo salen del mismo partido simulado, así que su correlación es real.
+
+**Cómo simula** (solo con lo publicado antes de cada partido):
+
+| Paso | Qué hace |
+|---|---|
+| Marcador | Media de puntos de cada equipo = la del mercado (spread y total). |
+| Posesiones | Mismas para los dos equipos. Cada una termina en TD, intento de gol de campo o nada: tasa de la ofensiva contra la defensa rival (log5 contra la liga), encogida hacia la liga. Los goles de campo se encogen mucho más. |
+| Jugadas | Las posesiones que anotan son más largas. La proporción de pase cambia con el marcador. |
+| Jugadores | Targets y acarreos por cuota reciente, con variación de uso por partido. Recepción con su %, yardas por recepción y por acarreo, más una eficiencia del día común a todo el ataque. |
+| TD | Por pase al receptor según su zona roja; por tierra al corredor según la suya. |
+| Lesionados | Out y Doubtful se quitan y su cuota se reparte. |
+
+**Prueba**:
+- Ajustes decididos con la validación del protocolo (2025 semana 10+ y 2026 hasta el corte).
+- En vivo solo se mide: calibración de TD, cobertura de las yardas (mediana, rangos 20–80% y 10–90%),
+  2+ goles de campo, y TD del jugador clave + gana su equipo contra multiplicarlas como independientes.
+- Con solo líneas del partido (`src/lib/sgp-model.ts`, `src/lib/sgp-lab.ts`), la correlación lado +
+  total es casi nula y el marcador esperado del mercado ganó al del modelo.
+
+**Sitio**:
+- Cada partido de las 2 próximas semanas tiene 3,000 simulaciones en `data/sgp/<gameId>.json`.
+- Sugerencias: combinaciones con momio justo positivo.
+- Constructor: líneas y lados editables, probabilidad conjunta contra independiente, y valor contra
+  el momio que escribas de tu casa.
+- `npm run models:sgp -- --weeks=13` imprime la prueba y las sugerencias.
+
 ## Resultados en vivo y momios actuales
 
 | Fuente | Script | Qué trae | Requisito |
@@ -189,7 +219,8 @@ partido) y `npm run 2026:update` (además vuelve a bajar nflverse completo).
   spread y over/under) y una tarjeta por partido con el pick de ganador, spread y total.
 - **Análisis previo** (`#p-<gameId>`): el análisis completo del framework para cada partido con
   línea publicada, en `data/pregame/<gameId>.json` (se carga bajo demanda).
-- **Laboratorio**: cadena de Markov (construida con 2025), torneo de modelos e investigación.
+- **Laboratorio**: cadena de Markov (construida con 2025), torneo de modelos, investigación y
+  **Parlay mismo partido** (`#lab-sgp`, `#lab-sgp-<gameId>`; ver abajo).
 
 ## Scripts
 
@@ -202,4 +233,5 @@ partido) y `npm run 2026:update` (además vuelve a bajar nflverse completo).
 | `npm run models:optimize` | Optimiza modelos y ensamble con el protocolo de esta edición |
 | `npm run models:report` | Tabla del torneo por periodo |
 | `npm run models:parlay` | Ajusta el modelo de piezas de parlay → `data/parlay-params.json` |
+| `npm run models:sgp -- --weeks=N` | Prueba del simulador de SGP con jugadores y combinaciones sugeridas |
 | `npm run snapshot:export` | Genera el visor estático con los picks de toda la temporada |

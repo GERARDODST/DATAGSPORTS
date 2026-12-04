@@ -19,6 +19,7 @@
     "models:optimize": "tsx scripts/optimize-models.ts",
     "models:report": "tsx scripts/model-report.ts",
     "models:parlay": "tsx scripts/optimize-parlay.ts",
+    "models:sgp": "tsx scripts/sgp-report.ts",
     "data:scores": "tsx scripts/update-scores.ts",
     "data:odds": "tsx scripts/update-odds.ts"
   }
