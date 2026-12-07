@@ -93,7 +93,10 @@ export function paramsFor(D: SimData, g: G): GameSimParams | null {
         status: null,
       });
     }
-    const qbC = all.filter((p) => p.pos === "QB" && !injuredOut.has(p.id)).sort((a, b) => b.att - a.att)[0];
+    // QB titular: el que más pases tiró en el último partido del equipo (cambios de titular, QB liberados).
+    const lastGame = gameIds[gameIds.length - 1];
+    const lastAtt = new Map(st.filter((s) => s.gameId === lastGame).map((s) => [s.playerId, s.attempts ?? 0]));
+    const qbC = all.filter((p) => p.pos === "QB" && !injuredOut.has(p.id)).sort((a, b) => (lastAtt.get(b.id) ?? 0) - (lastAtt.get(a.id) ?? 0) || b.att - a.att)[0];
     // Quitar a los que no juegan y repartir su cuota entre los que sí, en proporción.
     const sumT = all.reduce((s, p) => s + p.tShare, 0), sumC = all.reduce((s, p) => s + p.cShare, 0);
     const active = all.filter((p) => !injuredOut.has(p.id) && (p.pos !== "QB" || p.id === qbC?.id));
